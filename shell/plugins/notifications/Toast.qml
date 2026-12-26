@@ -63,7 +63,7 @@ Item {
     return locale.toString(then, "ddd")
   }
 
-  // The card's only duration: crossfades inside its own edges.
+  // Crossfades inside the card and the release of a swipe.
   readonly property int fade: Style.duration(150)
 
   signal expired()
@@ -157,10 +157,11 @@ Item {
   // time, and gets a fresh display period of its own duration. Its picture
   // may be new at the same path, so the image is read again too.
   property real remaining: Number(row.duration || 0)
-  readonly property bool ticking: Number(row.duration || 0) > 0 && !paused
+  readonly property bool ticking: Number(row.duration || 0) > 0 && !paused && !swipe.active
   readonly property string arrival: String(row.ts) + ":" + String(row.duration)
   property bool reloading: false
   onArrivalChanged: {
+    swipe.offset = 0
     remaining = Number(row.duration || 0)
     thumb.failed = 0
     reloading = true
@@ -236,6 +237,53 @@ Item {
   scale: scene ? scene.at(row.key, "scale") : 1
   opacity: place.hidden ? 0 : (scene ? scene.at(row.key, "opacity") : 1)
   transformOrigin: Item.Top
+
+  // Keep the grab on this card if a new arrival shifts the deck. Scene
+  // coordinates don't move with the card, so a reversal can cancel the swipe.
+  transform: Translate {
+    x: swipe.offset
+    Behavior on x {
+      enabled: !swipe.active
+      NumberAnimation { duration: card.fade; easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+    }
+  }
+
+  DragHandler {
+    id: swipe
+    target: null
+    acceptedButtons: Qt.LeftButton
+    dragThreshold: Style.space(10)
+    property real offset: 0
+    property string startKey: ""
+    property string startArrival: ""
+    readonly property real threshold: Math.min(Style.space(104), Math.max(Style.space(54), card.width * 0.26))
+
+    function distance(point) {
+      const dx = point.scenePosition.x - point.scenePressPosition.x
+      const dy = point.scenePosition.y - point.scenePressPosition.y
+      return Math.abs(dx) >= 1.4 * Math.abs(dy) ? dx : 0
+    }
+
+    onCentroidChanged: if (active) offset = distance(centroid)
+    onGrabChanged: function(transition, point) {
+      if (transition === PointerDevice.GrabExclusive) {
+        startKey = card.row.key
+        startArrival = card.arrival
+        offset = distance(point)
+      } else if (transition === PointerDevice.UngrabExclusive) {
+        const dx = distance(point)
+        if (Math.abs(dx) >= threshold && card.enabled && card.row.key === startKey
+            && card.arrival === startArrival) {
+          offset = Math.sign(dx) * (card.width + Style.space(32))
+          card.dismissed()
+        } else {
+          offset = 0
+        }
+      } else if (transition === PointerDevice.CancelGrabExclusive) {
+        offset = 0
+      }
+    }
+  }
 
   // `visible` is deliberately unbound: anything derived from layout output
   // (opacity, place.hidden) closes a binding loop through `heights`. A hidden
