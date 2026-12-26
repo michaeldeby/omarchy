@@ -1,0 +1,10 @@
+[Unit]
+Description=Framework 12 tablet keyboard and display rotation
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+WorkingDirectory=%h/.local/share/framework-tablet
+ExecStart=%h/.local/share/framework-tablet/session start
+ExecStopPost=%h/.local/share/framework-tablet/session stop
+TimeoutStopSec=5

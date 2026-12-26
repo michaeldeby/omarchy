@@ -1,0 +1,33 @@
+#!/bin/bash
+# Build the opt-in prototype into a new directory without changing a session.
+set -euo pipefail
+if (( $# != 2 )) || [[ ! -f $1 || -e $2 || -L $2 ]]; then
+  echo "Usage: bash build <wvkbd-v0.21.tar.gz> <new-directory>" >&2
+  exit 2
+fi
+archive=$(realpath "$1")
+out=$(realpath -m "$2")
+cd "$(dirname "$0")"
+[[ $(sha256sum <"$archive" | cut -d' ' -f1) == "9fbe3beca107d1ebbee90116d891a353df8deadeea491edea96fb29a5bff9378" ]] || {
+  echo "Unexpected wvkbd v0.21 archive" >&2
+  exit 1
+}
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+tar xf "$archive" -C "$tmp"
+src="$tmp/wvkbd-v0.21"
+patch -s -d "$src" -p1 <keyboard-src/output.patch
+patch -s -d "$src" -p1 <keyboard-src/tablet-keyboard.patch
+make -s -C "$src" -j4 wvkbd-mobintl
+cp checks/test-geometry{,.c} "$tmp/"
+(cd "$tmp" && bash test-geometry)
+bash checks/test-orient
+g++ -std=c++23 -Itouch-src checks/test-swipe.cpp -o "$tmp/swipe"
+"$tmp/swipe"
+g++ -std=c++26 -fPIC -shared -fno-gnu-unique $(pkg-config --cflags hyprland) touch-src/terminal-tap.cpp -o "$tmp/terminal-tap.so"
+awk '/^#define GIT_COMMIT_HASH/ {gsub(/"/,"",$3);print $3}' /usr/include/hyprland/src/version.h >"$tmp/terminal-tap.version"
+grep -Eq '^[0-9a-f]{40}$' "$tmp/terminal-tap.version"
+mkdir -m 700 "$out"
+cp -p bindings.lua framework-tablet.service session orient keyboard taps edit ./*.qml "$out/"
+cp "$tmp"/terminal-tap.{so,version} "$src/wvkbd-mobintl" "$out/"
+ln -s "$OMARCHY_PATH/shell/Commons" "$OMARCHY_PATH/shell/Ui" "$out/"

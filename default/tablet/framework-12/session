@@ -1,0 +1,84 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+export PATH="$PWD:$OMARCHY_PATH/bin:$PATH"
+state="$XDG_RUNTIME_DIR/framework-tablet-$HYPRLAND_INSTANCE_SIGNATURE"
+panel=eDP-1
+if [[ ${OMARCHY_TEST_HEADLESS_ACTIVE:-} == 1 ]]; then panel=HEADLESS-1; fi
+rotate() {
+  local scale=$1 turn=$2
+  [[ $scale =~ ^[0-9]+([.][0-9]+)?$ && $turn =~ ^[0-3]$ ]] || return 1
+  hyprctl monitors -j | jq -e --arg p "$panel" 'length==1 and .[0].name==$p' >/dev/null || return 1
+  if [[ $turn != 0 ]]; then
+    printf '%s %s\n' "$scale" "$turn" >"$state.new" && mv "$state.new" "$state" || return 1
+  else
+    rm -f "$state"
+  fi
+  hyprctl eval "hl.monitor({ output = \"$panel\", transform = $turn }); hl.config({ input = { touchdevice = { transform = $turn }, tablet = { transform = $turn } } })"
+  echo "Rotation $turn"
+}
+# Refresh a running tablet UI in place. The normal hinge switch must
+# still restore the laptop orientation and saved bar position on stop.
+if [[ ${1:-} == refresh ]]; then
+  [[ ${OMARCHY_TEST_HEADLESS_ACTIVE:-0} == 0 ]] || exit 2
+  systemctl --user is-active --quiet framework-tablet.service || exit 0
+  kb=$(hyprctl layers -j | jq -r 'any(..|objects; .namespace=="wvkbd") | if . then 1 else 0 end')
+  printf '%s %s\n' "$((EPOCHSECONDS+10))" "$kb" >"$state.refresh"
+  systemctl --user try-restart framework-tablet.service
+  exit
+fi
+warm=0 kb=1
+if [[ -s $state.refresh ]] && read -r until was_open <"$state.refresh" &&
+   [[ $until =~ ^[0-9]{10}$ && $was_open =~ ^[01]$ ]] &&
+   (( EPOCHSECONDS <= until && until <= EPOCHSECONDS+10 )); then
+  warm=1 kb=$was_open
+fi
+if [[ $1 == stop ]]; then
+  if (( !warm )); then echo off >"$state.mode"; fi
+  ./taps stop || true
+  ./keyboard hide || true
+  if (( warm )); then exit 0; fi
+  if [[ -s $state.bar ]]; then
+    read -r edge <"$state.bar"
+    if [[ $(omarchy-bar position) != "$edge" ]]; then
+      omarchy-bar position "$edge" || echo "Bar restore failed" >&2
+    fi
+    rm -f "$state.bar"
+  fi
+  if [[ -s $state ]]; then
+    read -r scale _ <"$state"
+    rm -f "$state"
+    rotate "$scale" 0 || hyprctl reload
+  fi
+  exit 0
+fi
+[[ $1 == start ]] || exit 2
+rm -f "$state.refresh"
+echo on >"$state.mode"
+./taps start &
+if (( !warm )); then omarchy-bar position >"$state.bar" || true; fi
+if (( kb )); then ./keyboard show || echo "Keyboard failed to start" >&2; fi
+quickshell -n -p "$PWD/handle.qml" &
+initial=0
+if (( warm )) && [[ -s $state ]]; then
+  read -r _ stored <"$state"
+  if [[ $stored =~ ^[0-3]$ ]]; then initial=$stored; fi
+fi
+scale=$(hyprctl monitors -j | jq -r --arg p "$panel" --argjson turn "$initial" 'if length==1 and .[0].name==$p and .[0].transform==$turn then .[0].scale else empty end')
+[[ -n $scale ]] || exec sleep infinity
+for axis in touchdevice tablet; do
+  hyprctl getoption "input:$axis:transform" | grep -Fxq "int: $initial" || exec sleep infinity
+done
+for label in /sys/bus/iio/devices/iio:*/label; do
+  if [[ -r $label && $(<"$label") == accel-display ]]; then
+    sensor=${label%/label}
+    break
+  fi
+done
+[[ -n ${sensor:-} ]] || exec sleep infinity
+while :; do
+  echo "1 $(<"$sensor/in_accel_x_raw") $(<"$sensor/in_accel_y_raw") $(<"$sensor/in_accel_z_raw")"
+  sleep .25
+done | bash orient "$initial" | while read -r turn; do
+  rotate "$scale" "$turn" || true
+done

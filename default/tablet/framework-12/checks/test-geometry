@@ -1,0 +1,6 @@
+#!/bin/bash
+set -eu
+cd wvkbd-v0.21
+cc -I. -Ibuild-mobintl -DVERSION='"0.21"' -D_XOPEN_SOURCE=700 -std=gnu99 -DWITH_WAYLAND_SHM -DLAYOUT='"layout.mobintl.h"' -DKEYMAP='"keymap.mobintl.h"' ../test-geometry.c build-mobintl/{drw,os-compatibility,shm_open}.o build-mobintl/proto/*.o $(pkg-config --cflags --libs wayland-client xkbcommon pangocairo) -lm -lutil -lrt -o ../check-geometry
+../check-geometry
+WVKBD_SPLIT=1 ../check-geometry

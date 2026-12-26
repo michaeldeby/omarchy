@@ -1,0 +1,40 @@
+#!/bin/bash
+# Called only by the tablet service. Use focus changes as a fallback on upgrades.
+set -eu
+cd "$(dirname "$0")"
+socket="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
+plugin="$PWD/terminal-tap.so"
+if [[ $1 == stop ]]; then
+  if hyprctl plugin list | grep -q 'Plugin framework-terminal-tap by'; then
+    hyprctl plugin unload "$plugin"
+  fi
+  exit 0
+fi
+context="$XDG_RUNTIME_DIR/omarchy-touch-keyboard/context"
+event=activewindowv2
+if [[ $(hyprctl version -j | jq -r '.commit') == "$(<terminal-tap.version)" ]] &&
+   hyprctl plugin load "$plugin" && hyprctl plugin list | grep -q 'Plugin framework-terminal-tap by'; then
+  event=frameworkterminaltap
+else
+  echo 'Using terminal focus fallback; rebuild terminal-tap for this Hyprland version.' >&2
+fi
+previous=""
+socat -u "UNIX-CONNECT:$socket" STDOUT | while IFS= read -r line; do
+  # Hyprland repeats activewindowv2 when the title of the *same* window
+  # changes. The module signals actual focus changes via frameworkcontext.
+  # Only the fallback needs activewindowv2, once per window change.
+  if [[ $line == activewindowv2\>\>* ]]; then
+    [[ $event == activewindowv2 && $line != "$previous" ]] || continue
+    previous=$line
+  fi
+  case ${line%%>>*} in
+    activewindowv2|workspacev2|frameworkcontext)
+      # Invalidate the double-space gesture without reading any input.
+      if [[ -f $context && ! -L $context ]]; then : >"$context"; fi ;;
+  esac
+  [[ $line == "$event>>"* ]] || continue
+  if [[ $event == activewindowv2 ]]; then
+    hyprctl activewindow -j | jq -e 'any(.tags[]?; . == "terminal" or . == "terminal*")' >/dev/null || continue
+  fi
+  ./keyboard show || true
+done

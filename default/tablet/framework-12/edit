@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Invoked only by an explicit press on the Foot edit menu."""
+import subprocess as sp
+import sys
+
+def main(action, token):
+    if not token.isdecimal() or len(token)>10:
+        return
+    def allowed(what):
+        return sp.check_output(['hyprctl','frameworkedit',what,token], timeout=1).strip()
+    if action=='paste':
+        allowed('paste')
+    elif action=='copy' and allowed('check')==b'selected':
+        # No shell expansion, history file or trimming of selected newlines.
+        # Check again in case the client, focus or offer changed mid-transfer.
+        data=sp.check_output(['wl-paste','--primary','--no-newline','--type','text'],timeout=3)
+        if data and allowed('copy')==b'selected':
+            sp.run(['wl-copy','--type','text/plain;charset=utf-8'],input=data,check=True,timeout=3)
+
+if __name__=='__main__' and len(sys.argv)==3:
+    try:
+        main(*sys.argv[1:])
+    except (OSError,sp.SubprocessError):
+        sys.exit(1)

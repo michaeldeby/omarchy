@@ -1,0 +1,26 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+samples() {
+  for i in {1..4}; do echo "1 $*"; done
+}
+result=$({
+  samples 0 16000 0
+  samples 16000 0 0
+  samples 0 0 16000
+  samples 11600 11550 200
+  echo '1 0 16000 0'
+  samples 0 -16000 0
+  samples -16000 0 0
+  echo '0 -16000 0 0'
+} | bash orient | xargs)
+[[ "$result" == "3 2 1 0" ]]
+echo "Orientation sequence $result"
+
+result=$({
+  samples 0 0 16000
+  samples 0 -16000 0
+  samples 0 16000 0
+} | bash orient 2 | xargs)
+[[ "$result" == "0" ]]
+echo "Orientation after refresh 2 to $result"

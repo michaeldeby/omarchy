@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "framework.keyboard",
+  "name": "Touch keyboard",
+  "version": "1.1.0",
+  "author": "michaeldeby",
+  "description": "Show or hide the touch keyboard",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": { "displayName": "Touch keyboard", "description": "Show or hide the touch keyboard", "category": "Tools", "allowMultiple": false, "defaultSection": "left" }
+}

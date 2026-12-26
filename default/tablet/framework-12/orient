@@ -1,0 +1,25 @@
+#!/bin/bash
+# Framework 12 display accelerometer, ~16384 counts per g.
+# Emit quarter turns after three consistent samples. Ignore flat or diagonal poses.
+last=${1:-0} pending=0 count=0
+while read -r folded x y z; do
+  if [[ $folded == 0 ]]; then
+    pending=0 count=3
+  else
+    ax=${x#-} ay=${y#-} az=${z#-}
+    if (( ax > 11500 && ax > ay + 3500 && ax > az )); then
+      turn=$((x > 0 ? 3 : 1))
+    elif (( ay > 11500 && ay > ax + 3500 && ay > az )); then
+      turn=$((y > 0 ? 0 : 2))
+    else
+      count=0
+      continue
+    fi
+    if (( pending != turn )); then pending=$turn count=0; fi
+    (( ++count ))
+  fi
+  if (( count >= 3 && last != pending )); then
+    echo "$pending"
+    last=$pending
+  fi
+done
