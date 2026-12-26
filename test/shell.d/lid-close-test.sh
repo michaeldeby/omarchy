@@ -174,3 +174,20 @@ run_lid_open
 [[ ${calls[0]:-} == "omarchy-hyprland-monitor-clamshell" && ${calls[*]} != *omarchy-shell* && ${calls[*]} != *omarchy-system-wake* ]] ||
   fail "replayed lid-open while closed reconciles displays without waking" "calls: ${calls[*]}"
 pass "replayed lid-open while closed reconciles displays without waking"
+
+# A Framework 12 has a separate ACPI lid and a tablet-only gpio-keys switch.
+input="$tmpdir/input"
+mkdir -p "$input"/input{0,1}/capabilities "$tmpdir/acpi/LID"
+echo "state: open" >"$tmpdir/acpi/LID/state"
+echo "Lid Switch" >"$input/input0/name"
+echo 1 >"$input/input0/capabilities/sw"
+echo gpio-keys >"$input/input1/name"
+gpio_lid() {
+  OMARCHY_INPUT_CLASS_PATH="$input" OMARCHY_ACPI_LID_PATH="$tmpdir/acpi" \
+    "$ROOT/bin/omarchy-hw-laptop-closed" --has-lid-switch gpio-keys
+}
+echo 1 >"$input/input1/capabilities/sw"
+gpio_lid || fail "gpio-keys can report a lid even when open"
+echo 2 >"$input/input1/capabilities/sw"
+gpio_lid && fail "tablet-only gpio-keys must not inherit the ACPI lid"
+pass "gpio-keys lid detection checks the named device's switch capabilities"

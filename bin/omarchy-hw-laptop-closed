@@ -14,11 +14,15 @@ shopt -u nullglob
 # An input device that reports a lid switch: SW_LID, bit 0 of the last word
 # of its switch bitmap.
 has_lid_switch() {
-  local switches word
+  local switches word name
   local -a words
 
   for switches in "${input_switches[@]}"; do
     [[ -r $switches ]] || continue
+    if [[ -n $1 ]]; then
+      name=${switches%/capabilities/sw}/name
+      [[ -r $name && $(<"$name") == "$1" ]] || continue
+    fi
     read -r -a words <"$switches" || true
     (( ${#words[@]} )) || continue
     word=${words[-1]}
@@ -27,6 +31,11 @@ has_lid_switch() {
   done
   return 1
 }
+
+if [[ $1 == "--has-lid-switch" ]]; then
+  [[ -n $2 ]] && has_lid_switch "$2"
+  exit $?
+fi
 
 if (( ${#acpi_states[@]} )); then
   # An ACPI lid reports its own state.
