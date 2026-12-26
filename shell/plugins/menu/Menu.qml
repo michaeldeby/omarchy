@@ -139,7 +139,7 @@ Item {
   readonly property real rowReservedBorderRight: Border.right(selectedBorderSpec)
   readonly property int cornerRadius: Style.cornerRadius
   property int contentMargin: Style.spacing.panelPadding
-  property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
+  property int headerHeight: Math.max(searchTouch.tablet ? 50 : 0, Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
   property int contentSpacing: Style.spacing.md
   property int baseRowHeight: Math.max(Style.space(50), Style.font.body + Style.spacing.rowPaddingX * 2)
   property int detailRowHeight: Math.max(Style.space(58), Style.font.body + Style.font.caption + Style.spacing.rowPaddingX * 2)
@@ -151,7 +151,7 @@ Item {
   property bool searchDivider: false
   property int layoutSerial: 0
   readonly property var menuWidths: ({ "trigger.capture.screenrecord": 520, "appearance.font": 520, "update.kernel": 520, "setup.security.ssh": 360 })
-  property int cardWidth: Math.min(Style.space(root.dmenuActive ? root.dmenuWidth : (root.menuWidths[root.activeMenu] || 300)), panel.width - Style.gapsOut * 2)
+  property int cardWidth: Math.min(Style.space(root.dmenuActive ? root.dmenuWidth : searchTouch.tablet ? 520 : (root.menuWidths[root.activeMenu] || 300)), panel.width - Style.gapsOut * 2)
   property int visibleRowsHeight: root.dmenuActive ? dmenuRowListHeight(layoutSerial, filterText) : rowListHeight(layoutSerial, filterText, searchDivider)
   property int cardHeight: root.dmenuActive
     ? Math.min(contentMargin * 2 + headerHeight + (mode === "input" ? 0 : contentSpacing + visibleRowsHeight), panel.height - Style.gapsOut * 2)
@@ -1487,6 +1487,7 @@ Item {
   }
   OverlayWindow {
     id: panel
+    exclusionMode: searchTouch.tablet ? ExclusionMode.Normal : ExclusionMode.Ignore
     shown: root.opened && root.rowsLoaded
     WlrLayershell.namespace: "omarchy-menu"
 
@@ -1508,6 +1509,7 @@ Item {
       }
     }
     onShownChanged: if (!shown) { cardTop = -1; maxRowsHeight = -1 }
+    onHeightChanged: if (searchTouch.tablet) { cardTop = -1; maxRowsHeight = -1 }
     onTargetScreenChanged: { cardTop = -1; maxRowsHeight = -1 }
 
     Rectangle {
@@ -1557,6 +1559,12 @@ Item {
           root.heldModifiers = event.modifiers
             | (event.key === Qt.Key_Alt ? Qt.AltModifier : 0)
             | (event.key === Qt.Key_Control ? Qt.ControlModifier : 0)
+          if (searchTouch.tablet && searchTouch.enabled && event.key === Qt.Key_V &&
+              (event.modifiers & Qt.ControlModifier) && !(event.modifiers & (Qt.MetaModifier | Qt.AltModifier))) {
+            searchTouch.paste()
+            event.accepted = true
+            return
+          }
 
           if (root.deleteConfirmOpen) {
             // Swallow the rest too, or it would type into the search line behind the dialog.
@@ -1632,7 +1640,7 @@ Item {
           width: parent.width
           height: root.headerHeight
           radius: root.cornerRadius
-          color: "transparent"
+          color: searchTouch.tablet ? Util.alpha(root.foreground, 0.06) : "transparent"
 
           PanelActionButton {
             id: backButton
@@ -1652,7 +1660,8 @@ Item {
           FilterInput {
             id: filterInput
             anchors.left: backButton.visible ? backButton.right : parent.left
-            anchors.leftMargin: backButton.visible ? Style.spacing.sm : 0
+            anchors.leftMargin: backButton.visible || searchTouch.tablet ? Style.spacing.controlPaddingX : 0
+            anchors.rightMargin: searchTouch.tablet ? root.headerHeight : 0
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             keyHandler: keyCatcher
@@ -1675,6 +1684,21 @@ Item {
             font.family: root.fontFamily
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
+          }
+
+          TabletSearch {
+            id: searchTouch
+            overlay: panel
+            owner: "menu"
+            receiver: filterInput
+            query: root.filterText
+            enabled: !root.deleteConfirmOpen
+            anchors.left: filterInput.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            onClearRequested: root.setFilter("")
+            onInsertRequested: value => root.setFilter(root.filterText + value)
           }
 
         }

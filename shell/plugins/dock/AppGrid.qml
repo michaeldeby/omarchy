@@ -1,3 +1,4 @@
+import Quickshell
 import QtQuick
 import Quickshell.Wayland
 import qs.Commons
@@ -40,9 +41,9 @@ Item {
   readonly property int borderWidth: Math.max(1, Style.space(2))
   readonly property int contentMargin: Style.spacing.panelPadding
   readonly property int inset: contentMargin + borderWidth
-  readonly property int headerHeight: Math.max(Style.space(36), Style.font.heading + Style.spacing.controlPaddingY * 2)
+  readonly property int headerHeight: Math.max(searchTouch.tablet ? 50 : 0, Style.space(36), Style.font.heading + Style.spacing.controlPaddingY * 2)
   readonly property int headerSpacing: Style.spacing.xl
-  readonly property int screenMargin: Style.space(40)
+  readonly property int screenMargin: Style.space(searchTouch.tablet ? 14 : 40)
 
   // The card fits whole columns, and the grid sits centered in it so any
   // leftover width splits evenly on both sides.
@@ -191,6 +192,7 @@ Item {
 
   OverlayWindow {
     id: panel
+    exclusionMode: searchTouch.tablet ? ExclusionMode.Normal : ExclusionMode.Ignore
     shown: root.opened
     WlrLayershell.namespace: "omarchy-dock-apps"
     Rectangle {
@@ -261,6 +263,12 @@ Item {
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
+          if (searchTouch.tablet && searchTouch.enabled && event.key === Qt.Key_V &&
+              (event.modifiers & Qt.ControlModifier) && !(event.modifiers & (Qt.MetaModifier | Qt.AltModifier))) {
+            searchTouch.paste()
+            event.accepted = true
+            return
+          }
           if (root.uninstallEntry) {
             if (uninstallConfirm.handleKey(event)) event.accepted = true
             return
@@ -312,7 +320,7 @@ Item {
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: Style.spacing.controlPaddingX
-            anchors.rightMargin: Style.spacing.controlPaddingX
+            anchors.rightMargin: Style.spacing.controlPaddingX + (searchTouch.tablet && root.filterText ? root.headerHeight : 0)
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.filterText || Commons.I18n.t("dock.searchApps")
@@ -322,11 +330,26 @@ Item {
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
           }
+
+          TabletSearch {
+            id: searchTouch
+            overlay: panel
+            owner: "dock"
+            receiver: keyCatcher
+            query: root.filterText
+            enabled: !root.uninstallEntry && !root.menuEntry
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            onClearRequested: root.setFilter("")
+            onInsertRequested: value => root.setFilter(root.filterText + value)
+          }
         }
 
         Item {
           width: parent.width
-          height: parent.height - root.headerHeight - parent.spacing
+          height: Math.max(0, parent.height - root.headerHeight - parent.spacing)
 
           GridView {
             id: grid
@@ -443,6 +466,7 @@ Item {
               }
 
               TapHandler {
+                gesturePolicy: TapHandler.DragThreshold
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onTapped: function(point, button) {
                   root.selectedIndex = cell.index

@@ -43,7 +43,7 @@ Item {
   readonly property int cornerRadius: Style.cornerRadius
   property string fontFamily: Style.font.menuFamily
   property int contentMargin: Style.spacing.panelPadding
-  property int headerHeight: Math.max(Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
+  property int headerHeight: Math.max(searchTouch.tablet ? 50 : 0, Style.space(34), Style.font.title + Style.spacing.controlPaddingY * 2)
   property int contentSpacing: Style.spacing.md
   property int cardWidth: Math.min(Style.space(875), panel.width - Style.gapsOut * 2)
   property int cardHeight: Math.min(Style.space(600), panel.height - Style.gapsOut * 2)
@@ -366,7 +366,7 @@ Item {
     if (row.entryType === "image") {
       Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-clipboard-paste-file", row.mime, row.path])
     } else if (row.fullText) {
-      Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-clipboard-paste-text", "--shift-insert", "--history-index", String(row.historyIndex)])
+      Quickshell.execDetached([root.omarchyPath + "/bin/omarchy-clipboard-paste-text", searchTouch.folded ? "--universal" : "--shift-insert", "--history-index", String(row.historyIndex)])
     }
   }
 
@@ -532,6 +532,7 @@ Item {
 
   OverlayWindow {
     id: panel
+    exclusionMode: searchTouch.tablet ? ExclusionMode.Normal : ExclusionMode.Ignore
     shown: root.opened
     WlrLayershell.namespace: "omarchy-clipboard"
 
@@ -565,6 +566,12 @@ Item {
 
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
+          if (searchTouch.tablet && searchTouch.enabled && event.key === Qt.Key_V &&
+              (event.modifiers & Qt.ControlModifier) && !(event.modifiers & (Qt.MetaModifier | Qt.AltModifier))) {
+            searchTouch.paste()
+            event.accepted = true
+            return
+          }
           if (root.clearConfirmOpen) {
             if (clearConfirm.handleKey(event)) event.accepted = true
             return
@@ -651,7 +658,7 @@ Item {
             textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.right: clearHistoryButton.left
-            anchors.rightMargin: Style.spacing.sm
+            anchors.rightMargin: searchTouch.tablet ? root.headerHeight : Style.spacing.sm
             anchors.verticalCenter: parent.verticalCenter
             text: root.filterText || Commons.I18n.t("clipboard.search")
             color: root.foreground
@@ -659,6 +666,21 @@ Item {
             font.family: root.fontFamily
             font.pixelSize: Style.font.heading
             elide: Text.ElideRight
+          }
+
+          TabletSearch {
+            id: searchTouch
+            overlay: panel
+            owner: "clipboard"
+            receiver: keyCatcher
+            query: root.filterText
+            enabled: !root.clearConfirmOpen
+            anchors.left: parent.left
+            anchors.right: clearHistoryButton.left
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            onClearRequested: root.setFilter("")
+            onInsertRequested: value => root.setFilter(root.filterText + value)
           }
 
           PanelActionButton {
